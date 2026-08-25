@@ -4316,7 +4316,7 @@ def test_every_action_says_what_a_rename_day_does_with_it() -> None:
     }
     touch_no_holding = {
         ActionType.ADJUSTMENT,
-        ActionType.CANCEL_BUY,
+        ActionType.CANCELLATION,
         ActionType.CAPITAL_GAIN,
         ActionType.DIVIDEND,
         ActionType.DIVIDEND_TAX,
@@ -6582,8 +6582,8 @@ def test_every_action_says_whether_it_may_come_before_6_april_2008() -> None:
         ActionType.TRANSFER,
         ActionType.WIRE_FUNDS_RECEIVED,
         ActionType.REINVEST_DIVIDENDS,
-        # Removed with its Buy by the Schwab parser.
-        ActionType.CANCEL_BUY,
+        # Removed with the row it reverses by the Schwab parser.
+        ActionType.CANCELLATION,
         # Replaced by their BUY and SELL legs, which are classified themselves.
         ActionType.EXCHANGE,
         ActionType.SPEND,
@@ -6596,15 +6596,15 @@ def test_every_action_says_whether_it_may_come_before_6_april_2008() -> None:
 def test_an_action_the_calculation_does_not_process_is_refused_by_name() -> None:
     """A RAW file can name any action, including ones only a broker parser uses.
 
-    `CANCEL_BUY` is paired off by the Schwab parser and never reaches the
+    `CANCELLATION` is paired off by the Schwab parser and never reaches the
     calculation from there; written by hand, it does.
     """
     calculator = create_calculator(tax_year=2024, balance_check=False)
-    cancel = _gbp_trade(dt.date(2024, 5, 1), ActionType.CANCEL_BUY, "FOO", 1, 10)
+    cancel = _gbp_trade(dt.date(2024, 5, 1), ActionType.CANCELLATION, "FOO", 1, 10)
 
     with pytest.raises(
         InvalidTransactionError,
-        match=r"^cgt-calc does not process CANCEL_BUY rows\. In a RAW file, use one of"
+        match=r"^cgt-calc does not process CANCELLATION rows\. In a RAW file, use one of"
         r" the actions listed at https://cgt-calc\.uk/brokers/raw/#actions-to-use\n",
     ):
         get_report(calculator, [cancel])

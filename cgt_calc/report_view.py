@@ -44,6 +44,7 @@ class EventKind(StrEnum):
     ERI = "eri"
     RENAME = "rename"
     SPLIT = "split"
+    CAPITAL_DISTRIBUTION = "capital_distribution"
     TRANSFER_TO_SPOUSE = "transfer_to_spouse"
     EXEMPT = "exempt"
 
@@ -231,6 +232,7 @@ _EVENT_PREFIXES: Final = (
     ("excess-reported-income$", EventKind.ERI),
     ("rename$", EventKind.RENAME),
     ("split$", EventKind.SPLIT),
+    ("distribution$", EventKind.CAPITAL_DISTRIBUTION),
     ("transfer-to-spouse$", EventKind.TRANSFER_TO_SPOUSE),
     ("gift$", EventKind.GIFT_CONNECTED),
     ("gift-unconnected$", EventKind.GIFT_UNCONNECTED),
@@ -244,7 +246,9 @@ _DISPOSAL_KINDS: Final = frozenset(
 )
 _ACQUISITION_KINDS: Final = frozenset({EventKind.ACQUISITION, EventKind.MANAGEMENT_FEE})
 # Events the report states in prose alone, with no list of matching rules.
-_WITHOUT_LINES: Final = frozenset({EventKind.RENAME, EventKind.SPLIT})
+_WITHOUT_LINES: Final = frozenset(
+    {EventKind.RENAME, EventKind.SPLIT, EventKind.CAPITAL_DISTRIBUTION}
+)
 
 _UK_CURRENCY_CODE: Final = "GBP"
 
@@ -430,6 +434,13 @@ def _with_kind_fields(
     if kind is EventKind.SPLIT:
         return _with_pool_after(
             replace(event, split=entries[0].stock_split), entries[0]
+        )
+    if kind is EventKind.CAPITAL_DISTRIBUTION:
+        # The cost is what came off the pool: the whole receipt unless the
+        # pool had less cost than that left.
+        return _with_pool_after(
+            replace(event, cost=round_decimal(entries[0].allowable_cost, 2)),
+            entries[0],
         )
     if kind is EventKind.TRANSFER_TO_SPOUSE:
         # Each line states the pool after it, so the event keeps the total alone.

@@ -114,7 +114,8 @@ The importer recognises these exact values from the main CSV's `Action` column:
 | `Adjustment`, `IRS Withhold Adj`, `Wire Funds Adj`                   | A cash-balance correction                                                              |
 | `MoneyLink Transfer`, `MoneyLink Deposit`, `MoneyLink Adj`           | A cash movement only                                                                   |
 | `Wire Funds`, `Wire Sent`, `Wire Funds Received`, `Funds Received`   | A cash movement only                                                                   |
-| `Misc Cash Entry`, `Service Fee`, `Cash In Lieu`                     | A cash movement only                                                                   |
+| `Misc Cash Entry`, `Service Fee`                                     | A cash movement only                                                                   |
+| `Cash In Lieu`                                                       | Deducted from the pool cost of the share it names (s122(2))                            |
 | `Visa Purchase`                                                      | A cash movement only                                                                   |
 | `Journal`, `Security Transfer` without a `Quantity`                  | A cash movement only; an `Amount` is required                                          |
 | `Journal`, `Security Transfer`, `Journaled Shares` with a `Quantity` | A transfer of shares, which stops the run; see [Known limitations](#known-limitations) |

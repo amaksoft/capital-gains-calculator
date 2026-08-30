@@ -263,6 +263,11 @@
   ]
 
   Units in the pool at this point in the day: #event.pool_quantity#if event.pool_has_units [, pool cost: £#event.pool_cost #box[(£#event.pool_per_unit/unit)]].
+] else if event.kind == "capital_distribution" [
+  #heading(level: 3)[Capital distribution: £#event.cost received on #event.symbol]
+  Deducted from the pool cost as a small capital distribution rather than computed as a part disposal (TCGA 1992 s122(2)).
+
+  Units in the pool: #event.pool_quantity#if event.pool_has_units [, pool cost: £#event.pool_cost #box[(£#event.pool_per_unit/unit)]].
 ] else if event.kind == "transfer_to_spouse" [
   #event-heading([Transferred to spouse:], [#event.quantity units of #event.symbol (no gain/no loss)])
   Base cost of £#event.base_cost_passed passes to the recipient.

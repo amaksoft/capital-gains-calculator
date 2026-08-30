@@ -536,12 +536,8 @@ def test_a_transfer_row_without_a_quantity_is_cash(tmp_path: Path, label: str) -
 
 @pytest.mark.parametrize(
     "row",
-    [
-        "06/03/2024,Cash In Lieu,GOOG,ALPHABET INC,,,,$12.34\n",
-        "06/03/2024,Cash In Lieu,WBD,WARNER BROS,,,,$12.34\n",
-        "06/03/2024,Service Fee,GOOG,ALPHABET INC,,,,-$12.34\n",
-    ],
-    ids=["held share", "share not held", "service fee"],
+    ["06/03/2024,Service Fee,GOOG,ALPHABET INC,,,,-$12.34\n"],
+    ids=["service fee"],
 )
 def test_a_cash_row_naming_a_share_moves_cash_only(tmp_path: Path, row: str) -> None:
     """The share a cash row names is dropped, so the row moves no shares.
@@ -569,6 +565,47 @@ def test_a_cash_row_naming_a_share_moves_cash_only(tmp_path: Path, row: str) -> 
     assert abs(cash.amount or 0) == Decimal("12.34")
     assert report.gains_by_date == expected.gains_by_date
     assert report.disposal_count == 1
+
+
+@pytest.mark.parametrize(
+    ("row", "raises_gain"),
+    [
+        # Held: the receipt comes off the pool cost (TCGA 1992 s122(2)), so
+        # the later sale of half the pool carries half of it as extra gain.
+        ("06/03/2024,Cash In Lieu,GOOG,ALPHABET INC,,,,$12.34\n", True),
+        # Not held: nothing to deduct it from, so it stays cash.
+        ("06/03/2024,Cash In Lieu,WBD,WARNER BROS,,,,$12.34\n", False),
+    ],
+    ids=["held share", "share not held"],
+)
+def test_cash_in_lieu_comes_off_the_pool_cost_of_the_share_it_names(
+    tmp_path: Path, row: str, *, raises_gain: bool
+) -> None:
+    """Cash in lieu is a small capital distribution, not a cash movement."""
+    trades = (
+        "07/10/2024,Sell,GOOG,ALPHABET INC,$180,10,$0,$1800\n"
+        "05/01/2024,Buy,GOOG,ALPHABET INC,$160,20,$0,-$3200\n"
+        "05/01/2024,Wire Funds Received,,WIRED FUNDS RECEIVED,,,,$5000\n"
+    )
+    schwab_file = tmp_path / "with_cash.csv"
+    schwab_file.write_text(SCHWAB_HEADER + row + trades)
+    without_cash = tmp_path / "without_cash.csv"
+    without_cash.write_text(SCHWAB_HEADER + trades)
+
+    transactions = SchwabParser.load_from_file(schwab_file)
+    (cash,) = (t for t in transactions if t.action is ActionType.CAPITAL_DISTRIBUTION)
+    report = get_report(create_calculator(tax_year=2024), transactions)
+
+    assert cash.symbol is not None
+    assert cash.amount == Decimal("12.34")
+    expected = get_report(
+        create_calculator(tax_year=2024), SchwabParser.load_from_file(without_cash)
+    )
+    gain = sum(report.gains_by_date.values(), Decimal(0))
+    baseline = sum(expected.gains_by_date.values(), Decimal(0))
+
+    assert report.disposal_count == 1
+    assert (gain > baseline) if raises_gain else (gain == baseline)
 
 
 def test_stock_split_ignores_schwab_informational_price() -> None:

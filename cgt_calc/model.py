@@ -434,6 +434,10 @@ class ActionType(Enum):
     # moves.
     REWARD = 33
 
+    # Cash paid out on a reorganisation, most often in lieu of a fractional
+    # share. It comes out of the holding's cost rather than being income.
+    CAPITAL_DISTRIBUTION = 34
+
     @override
     def __str__(self) -> str:
         """Name the action the way a message to the user should say it.
@@ -666,6 +670,7 @@ class RuleType(Enum):
     STOCK_SPLIT = 12
     OPTION = 13
     MISC_INCOME = 14
+    CAPITAL_DISTRIBUTION = 15
 
 
 @dataclass

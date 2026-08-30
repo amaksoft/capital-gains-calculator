@@ -40,6 +40,7 @@ RENAME_DAY_UNSUPPORTED_ACTIONS: Final = frozenset(
         # the row is read decides what they do.
         ActionType.STOCK_SPLIT,
         ActionType.FEE,
+        ActionType.CAPITAL_DISTRIBUTION,
         ActionType.EXCESS_REPORTED_INCOME,
         # Take a cost out of the pool, or put one in, at a figure worked out
         # from the holding as the row finds it.

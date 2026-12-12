@@ -109,6 +109,7 @@ CUSIPs
 DayAcquisitions
 dataclass
 Deckers
+defaultdict
 defusedxml
 demerger
 depositary

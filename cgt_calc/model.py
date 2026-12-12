@@ -557,6 +557,12 @@ class BrokerTransaction:
     # asset the row is read with returns that cash.
     fee_symbol: str | None = None
     fee_quantity: Decimal | None = None
+    # The part of `fees` that is interest accrued on a security since its
+    # last interest date, which the buyer pays the seller on top of the
+    # price. Set by a parser that can tell it apart from a real fee; under
+    # the accrued income scheme it is neither a cost of the security nor
+    # part of what a sale receives (TCGA 1992 s119).
+    accrued_interest: Decimal | None = None
 
     @property
     def pool_quantity(self) -> Decimal | None:
@@ -851,6 +857,49 @@ class PortfolioEntry:
         )
 
 
+@dataclass(frozen=True)
+class DeeplyDiscountedDisposal:
+    """A disposal of a deeply discounted security, taxed as income.
+
+    The profit is the sterling amount received less the sterling amount paid,
+    without incidental costs (ITTOIA 2005 s439, SAIM3070). A loss gets no
+    relief (SAIM3080), so it is recorded but never set against a profit.
+    """
+
+    date: dt.date
+    symbol: str
+    quantity: Decimal
+    acquired: dt.date
+    proceeds: Decimal
+    cost: Decimal
+    is_uk: bool
+
+    @property
+    def profit(self) -> Decimal:
+        """The income this disposal adds; nil when it made a loss."""
+        return max(Decimal(0), self.proceeds - self.cost)
+
+
+@dataclass(frozen=True)
+class AccruedIncomeRelief:
+    """Accrued interest paid on a purchase, set against a later interest payment.
+
+    Under the accrued income scheme the buyer's accrued interest is relief
+    against the interest received on the next interest payment date, in the
+    tax year of that date (ITA 2007 Part 12, HS343). `interest_date` is None
+    when the history holds no later interest payment for the security, so no
+    relief is given in this report.
+    """
+
+    purchase_date: dt.date
+    interest_date: dt.date | None
+    symbol: str
+    currency: str
+    accrued: Decimal
+    relief: Decimal
+    is_uk: bool
+
+
 @dataclass
 class CapitalGainsReport:
     """Store calculated report."""
@@ -897,6 +946,33 @@ class CapitalGainsReport:
     # Whether the income of this report, in a window still running, lacks an
     # ERI figure the run has no row for. No PDF is written then either.
     eri_missing: bool = False
+    # Disposals in the period of securities the user listed as deeply
+    # discounted: CGT-exempt, with the profit taxed as savings income.
+    deeply_discounted_disposals: list[DeeplyDiscountedDisposal] = field(
+        default_factory=list
+    )
+    # Accrued interest paid on purchases under the accrued income scheme,
+    # where the interest it is set against falls in the period, or where no
+    # later interest payment is in the history.
+    accrued_income_reliefs: list[AccruedIncomeRelief] = field(default_factory=list)
+
+    def deeply_discounted_profit(self, *, uk: bool) -> Decimal:
+        """Income from deeply discounted securities, UK or foreign."""
+        return sum(
+            (d.profit for d in self.deeply_discounted_disposals if d.is_uk == uk),
+            Decimal(0),
+        )
+
+    def accrued_income_relief(self, *, uk: bool) -> Decimal:
+        """Accrued income relief given in the period, UK or foreign."""
+        return sum(
+            (
+                r.relief
+                for r in self.accrued_income_reliefs
+                if r.is_uk == uk and r.interest_date is not None
+            ),
+            Decimal(0),
+        )
 
     def period_label(self) -> str | None:
         """Label for a custom reporting period, None for a full tax year."""

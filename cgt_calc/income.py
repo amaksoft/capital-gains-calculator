@@ -19,6 +19,7 @@ from .const import (
 )
 from .exceptions import CalculationError
 from .model import (
+    AccruedIncomeRelief,
     CalculationEntry,
     Dividend,
     DividendTaxAttribution,
@@ -142,6 +143,57 @@ class IncomeProcessor:
                     fees=Decimal(0),
                 )
             ]
+
+    def process_bond_income(self) -> None:
+        """Collect the period's savings income from deeply discounted securities.
+
+        Also the accrued income relief the period's interest payments carry.
+        A purchase's accrued interest is relief against the first interest
+        payment of that security on or after the purchase, in that payment's
+        tax year (HS343). Where the history has no such payment, the purchase
+        is still listed if it falls in the period, with no relief given.
+        """
+        self.run.deeply_discounted_disposals = [
+            disposal
+            for disposal in self.history.deeply_discounted_disposals
+            if self.date_in_tax_year(disposal.date)
+        ]
+        reliefs = []
+        for date, symbol, currency, accrued, gbp in self.history.accrued_interest_paid:
+            later = sorted(
+                day
+                for day in self.history.interest_dates.get(symbol, ())
+                if day >= date
+            )
+            interest_date = later[0] if later else None
+            if interest_date is None:
+                if not self.date_in_tax_year(date):
+                    continue
+                LOGGER.warning(
+                    "Accrued interest of %s %s paid on %s for %s has no later "
+                    "interest payment in the history, so no accrued income "
+                    "relief is given for it in this report.",
+                    currency,
+                    accrued,
+                    date,
+                    symbol,
+                )
+            elif not self.date_in_tax_year(interest_date):
+                continue
+            reliefs.append(
+                AccruedIncomeRelief(
+                    purchase_date=date,
+                    interest_date=interest_date,
+                    symbol=symbol,
+                    currency=currency,
+                    accrued=accrued,
+                    relief=round_decimal(gbp, 2),
+                    is_uk=currency == UK_CURRENCY,
+                )
+            )
+        self.run.accrued_income_reliefs = sorted(
+            reliefs, key=lambda relief: (relief.purchase_date, relief.symbol)
+        )
 
     def process_misc_income(self) -> None:
         """Process the miscellaneous income of the tax year, by asset and month."""

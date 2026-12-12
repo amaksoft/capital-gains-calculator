@@ -689,3 +689,43 @@ established that each instrument is exempt under
 - Listing an instrument does not lift the restrictions on disposing of it in more than one way on a
     single day. A sale and a gift to a connected person on the same day are still refused, even
     though the loss they cannot apportion would be disregarded.
+
+### Deeply discounted securities (advanced)
+
+Pass `--deeply-discounted-tickers` a comma-separated list of securities you have established are
+deeply discounted under
+[ITTOIA 2005 s430](https://www.legislation.gov.uk/ukpga/2005/5/section/430), such as Treasury bills.
+HMRC's test is that the amount payable on redemption exceeds the issue price by more than 0.5% for
+each year to redemption, up to 15%, reduced pro rata for a security of less than a year
+([SAIM3020](https://www.gov.uk/hmrc-internal-manuals/savings-and-investment-manual/saim3020)).
+cgt-calc cannot check this.
+
+- A disposal of a listed security is left out of the capital gains totals and shown as an exempt
+    disposal: a deeply discounted security is a qualifying corporate bond whatever its currency
+    ([TCGA 1992 s117(2AA)](https://www.legislation.gov.uk/ukpga/1992/12/section/117)), and so exempt
+    (s115).
+- The profit is income
+    ([ITTOIA 2005 s427](https://www.legislation.gov.uk/ukpga/2005/5/section/427)): the sterling
+    amount received less the sterling amount paid, without incidental costs
+    ([s439](https://www.legislation.gov.uk/ukpga/2005/5/section/439),
+    [SAIM3070](https://www.gov.uk/hmrc-internal-manuals/savings-and-investment-manual/saim3070)).
+    Each amount is converted at the rate cgt-calc uses for that transaction; SAIM3070 refers to the
+    spot rate on the day.
+- A loss gets no relief
+    ([SAIM3080](https://www.gov.uk/hmrc-internal-manuals/savings-and-investment-manual/saim3080)).
+- Only a disposal of exactly one whole purchase is calculated. Anything else is refused.
+
+### Accrued income scheme (advanced)
+
+Pass `--accrued-income-scheme` when the scheme applies to you: broadly, when the nominal value of
+the interest-bearing securities you held was more than £5,000 at some time in the tax year or the
+year before ([HS343](https://www.gov.uk/government/publications/accrued-income-scheme-hs343-self-assessment-helpsheet)).
+cgt-calc cannot check this.
+
+- Interest a broker row states as accrued, apart from the price, is left out of the cost of the
+    security ([TCGA 1992 s119](https://www.legislation.gov.uk/ukpga/1992/12/section/119)). Only the
+    Charles Schwab importer states it, for bonds quoted by CUSIP.
+- It is relief against the security's next interest payment in the history, in that payment's tax
+    year, shown beside the interest rather than taken out of it. A purchase with no later payment in
+    the history gets no relief.
+- A sale carrying accrued interest is refused: the seller's side of the scheme is not calculated.

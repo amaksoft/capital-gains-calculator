@@ -68,6 +68,8 @@ class CapitalGainsCalculator:
         interest_fund_tickers: list[str],
         *,
         cgt_exempt_tickers: list[str] | None = None,
+        deeply_discounted_tickers: list[str] | None = None,
+        accrued_income_scheme: bool = False,
         balance_check: bool = True,
         autoconvert_currency: bool = False,
         calc_unrealized_gains: bool = False,
@@ -102,6 +104,11 @@ class CapitalGainsCalculator:
         self.cgt_exempt_tickers = frozenset(
             ticker.upper() for ticker in cgt_exempt_tickers or []
         )
+        # A deeply discounted security is a qualifying corporate bond whatever
+        # its currency (TCGA 1992 s117(2AA)), so exempt (s115) as well.
+        self.deeply_discounted_tickers = frozenset(
+            ticker.upper() for ticker in deeply_discounted_tickers or []
+        )
         self.state = CalculatorState()
         self.history = self.state.history
         self.run = self.state.run
@@ -127,6 +134,8 @@ class CapitalGainsCalculator:
             gifts_to_spouse=gifts_to_spouse,
             non_uk_resident_periods=non_uk_resident_periods,
             date_in_tax_year=self.date_in_tax_year,
+            deeply_discounted_tickers=self.deeply_discounted_tickers,
+            accrued_income_scheme=accrued_income_scheme,
         )
         self.matcher = Matcher(
             self.state,
@@ -165,7 +174,10 @@ class CapitalGainsCalculator:
 
     def is_cgt_exempt(self, symbol: str) -> bool:
         """Check if symbol is exempt from Capital Gains Tax."""
-        return symbol.upper() in self.cgt_exempt_tickers
+        return (
+            symbol.upper() in self.cgt_exempt_tickers
+            or symbol.upper() in self.deeply_discounted_tickers
+        )
 
     def prepare_history(
         self,
@@ -209,6 +221,13 @@ class CapitalGainsCalculator:
             if ticker not in logged_symbols:
                 LOGGER.warning(
                     "CGT-exempt ticker '%s' was not found in acquisitions or disposals",
+                    ticker,
+                )
+        for ticker in sorted(self.deeply_discounted_tickers):
+            if ticker not in logged_symbols:
+                LOGGER.warning(
+                    "Deeply discounted ticker '%s' was not found in acquisitions "
+                    "or disposals",
                     ticker,
                 )
 
@@ -356,6 +375,7 @@ class CapitalGainsCalculator:
         self.income.process_dividends()
         self.income.process_interests()
         self.income.process_misc_income()
+        self.income.process_bond_income()
 
         LOGGER.info(
             "\n%s\n",
@@ -392,6 +412,8 @@ class CapitalGainsCalculator:
             has_trading_allowance=self.tax_year >= FIRST_TRADING_ALLOWANCE_YEAR,
             eri_estimated_until=max(self.run.provisional_eris.values(), default=None),
             eri_missing=eri_missing,
+            deeply_discounted_disposals=list(self.run.deeply_discounted_disposals),
+            accrued_income_reliefs=list(self.run.accrued_income_reliefs),
         )
 
     def make_portfolio(self) -> list[PortfolioEntry]:

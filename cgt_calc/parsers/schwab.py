@@ -420,8 +420,12 @@ class SchwabTransaction(BrokerTransaction):
         ) or Decimal(0)
         amount = _parse_decimal(row_dict, RequiredTransactionsColumn.AMOUNT)
 
-        # Handle bonds/notes: CUSIP symbols have price per $100 face value
+        # Handle bonds/notes: CUSIP symbols have price per $100 face value.
+        # What the adjustment adds to the fees is the accrued interest the
+        # amount carries beyond the price, so it is kept apart as well.
+        stated_fees = fees
         price, fees = adjust_cusip_bond_price(symbol, price, quantity, amount, fees)
+        accrued_interest = fees - stated_fees if fees != stated_fees else None
 
         currency = CurrencyCode("USD")
         broker = "Charles Schwab"
@@ -440,6 +444,7 @@ class SchwabTransaction(BrokerTransaction):
             # From the start, so that a rename held to the US applies while
             # the parser still compares tickers.
             market=US_MARKET,
+            accrued_interest=accrued_interest,
         )
 
     @staticmethod

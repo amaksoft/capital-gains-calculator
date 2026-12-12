@@ -240,6 +240,29 @@ Documentation: https://cgt-calc.uk/
         "coupon and accrued interest stay taxable",
     )
     calc_group.add_argument(
+        "--deeply-discounted-tickers",
+        type=ticker_list_type,
+        metavar="TICKER[,TICKER...]",
+        default=[],
+        help="advanced: securities you have established are deeply discounted "
+        "(ITTOIA 2005 s430), such as Treasury bills; cgt-calc cannot check "
+        "this. Their disposals are left out of Capital Gains Tax as qualifying "
+        "corporate bonds (TCGA 1992 s117(2AA), s115) and the profit, in "
+        "sterling and without incidental costs, is reported as savings income "
+        "(ITTOIA 2005 s427, s439); a loss gets no relief",
+    )
+    calc_group.add_argument(
+        "--accrued-income-scheme",
+        action="store_true",
+        default=False,
+        help="advanced: assert that the accrued income scheme applies to you "
+        "(ITA 2007 Part 12: securities of more than £5,000 nominal value held "
+        "in the year or the year before). Accrued interest a broker row states "
+        "apart from the price is then left out of the cost of the security "
+        "(TCGA 1992 s119) and set against the next interest payment of that "
+        "security, in that payment's tax year",
+    )
+    calc_group.add_argument(
         "--gifts-to-spouse",
         action="store_true",
         default=False,

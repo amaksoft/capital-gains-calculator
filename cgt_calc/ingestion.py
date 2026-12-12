@@ -43,6 +43,7 @@ from .model import (
     BrokerTransaction,
     CalculationType,
     CurrencyCode,
+    DeeplyDiscountedDisposal,
     ExcessReportedIncome,
     ForeignCurrencyAmount,
     HmrcTransactionData,
@@ -329,6 +330,8 @@ class TransactionIngester:
         gifts_to_spouse: bool = False,
         non_uk_resident_periods: list[DatePeriod] | None = None,
         date_in_tax_year: Callable[[dt.date], bool],
+        deeply_discounted_tickers: frozenset[str] = frozenset(),
+        accrued_income_scheme: bool = False,
     ):
         """Create transaction ingester object."""
         self.history = state.history
@@ -347,6 +350,8 @@ class TransactionIngester:
         self.gifts_to_spouse = gifts_to_spouse
         self.non_uk_resident_periods = non_uk_resident_periods or []
         self.date_in_tax_year = date_in_tax_year
+        self.deeply_discounted_tickers = deeply_discounted_tickers
+        self.accrued_income_scheme = accrued_income_scheme
         # The day of the run, which decides whether the distribution date of
         # excess reported income has come and so which rate converts it.
         self.today = dt.datetime.now().date()
@@ -1977,7 +1982,133 @@ class TransactionIngester:
         log[key] += ForeignCurrencyAmount(amount, transaction.currency)
         if self.date_in_tax_year(transaction.date):
             year_totals[transaction.broker, transaction.currency] += amount
+        if transaction.action is ActionType.INTEREST and transaction.symbol:
+            self.history.interest_dates[transaction.symbol].add(transaction.date)
         return amount
+
+    def _without_accrued_interest(
+        self, transaction: BrokerTransaction
+    ) -> BrokerTransaction:
+        """Return the purchase as its cost stands under the accrued income scheme.
+
+        The buyer's accrued interest is not part of the cost of the security
+        (TCGA 1992 s119(2)(b)): it is relief against the next interest the
+        security pays (ITA 2007 Part 12, HS343). It is recorded for that, and
+        a copy of the row is returned without it, so that the row itself,
+        which validation and the cash balance read, keeps what was paid.
+        """
+        accrued = transaction.accrued_interest
+        if not self.accrued_income_scheme or not accrued:
+            return transaction
+        if accrued < 0:
+            raise InvalidTransactionError(
+                transaction,
+                f"Accrued interest of {transaction.currency} {accrued} on a "
+                "purchase is negative. A purchase made while the security is "
+                "ex-interest is not calculated under the accrued income scheme.",
+            )
+        symbol = get_symbol_or_fail(transaction)
+        self.history.accrued_interest_paid.append(
+            (
+                transaction.date,
+                symbol,
+                transaction.currency,
+                accrued,
+                self.currency_converter.to_gbp_for(accrued, transaction),
+            )
+        )
+        acquired = copy.copy(transaction)
+        acquired.fees = transaction.fees - accrued
+        acquired.amount = get_amount_or_fail(transaction) + accrued
+        acquired.accrued_interest = None
+        return acquired
+
+    def _refuse_accrued_interest_on_disposal(
+        self, transaction: BrokerTransaction
+    ) -> None:
+        """Stop on a sale carrying accrued interest under the accrued income scheme.
+
+        The seller's accrued interest is taxed in the tax year in which the
+        interest period ends, on a date the seller's own history does not
+        show, so it is not calculated rather than guessed.
+        """
+        if self.accrued_income_scheme and transaction.accrued_interest:
+            raise InvalidTransactionError(
+                transaction,
+                "This disposal carries accrued interest of "
+                f"{transaction.currency} {transaction.accrued_interest}. "
+                "cgt-calc does not calculate the seller's side of the accrued "
+                "income scheme. Run without --accrued-income-scheme and work "
+                "out the accrued income profit with HS343.",
+            )
+
+    def _record_deeply_discounted_purchase(
+        self, transaction: BrokerTransaction
+    ) -> None:
+        """Record what was paid for a deeply discounted security.
+
+        The amount paid, in sterling, without incidental costs (ITTOIA 2005
+        s439(2)).
+        """
+        symbol = transaction.symbol
+        if symbol is None or symbol.upper() not in self.deeply_discounted_tickers:
+            return
+        if transaction.action is not ActionType.BUY:
+            raise InvalidTransactionError(
+                transaction,
+                f"{symbol} is listed as a deeply discounted security, which "
+                "cgt-calc calculates only for purchases, sales and redemptions.",
+            )
+        quantity = transaction.quantity
+        if quantity is None or quantity <= 0:
+            raise QuantityNotPositiveError(transaction)
+        paid = -get_amount_or_fail(transaction) - transaction.fees
+        self.history.deeply_discounted_lots[symbol].append(
+            (
+                transaction.date,
+                quantity,
+                self.currency_converter.to_gbp_for(paid, transaction),
+            )
+        )
+
+    def _record_deeply_discounted_disposal(
+        self, transaction: BrokerTransaction
+    ) -> None:
+        """Record the profit on a disposal of a deeply discounted security.
+
+        Only a disposal of one whole purchase is calculated. The legislation
+        identifies the amount paid for the particular security disposed of
+        (ITTOIA 2005 s439(1), (5)), not a pooled cost, so a disposal that
+        would need to choose between purchases is refused rather than guessed.
+        """
+        symbol = transaction.symbol
+        if symbol is None or symbol.upper() not in self.deeply_discounted_tickers:
+            return
+        lots = self.history.deeply_discounted_lots[symbol]
+        if transaction.quantity is None:
+            raise QuantityNotPositiveError(transaction)
+        quantity = abs(transaction.quantity)
+        if len(lots) != 1 or lots[0][1] != quantity:
+            raise InvalidTransactionError(
+                transaction,
+                f"cgt-calc calculates the profit on a deeply discounted security "
+                f"only when a disposal is of exactly one whole purchase. {symbol} "
+                f"has {len(lots)} purchase(s) held, of "
+                f"{', '.join(str(lot[1]) for lot in lots) or 'no units'}.",
+            )
+        acquired, _, cost = lots.pop()
+        received = get_amount_or_fail(transaction) + transaction.fees
+        self.history.deeply_discounted_disposals.append(
+            DeeplyDiscountedDisposal(
+                date=transaction.date,
+                symbol=symbol,
+                quantity=quantity,
+                acquired=acquired,
+                proceeds=self.currency_converter.to_gbp_for(received, transaction),
+                cost=cost,
+                is_uk=transaction.currency == UK_CURRENCY,
+            )
+        )
 
     def _record_cash_move(self, transaction: BrokerTransaction) -> Decimal:
         """Check the units a transfer of an asset moves, and return its cash move.
@@ -2129,8 +2260,12 @@ class TransactionIngester:
                 ActionType.BUY,
                 ActionType.REINVEST_SHARES,
             }:
+                # The cash balance moves by everything paid, accrued interest
+                # included; the cost of the security may not.
                 new_balance += get_amount_or_fail(transaction)
-                self.add_acquisition(transaction)
+                acquired = self._without_accrued_interest(transaction)
+                self._record_deeply_discounted_purchase(acquired)
+                self.add_acquisition(acquired)
             elif transaction.action in {
                 ActionType.SELL,
                 ActionType.CASH_MERGER,
@@ -2138,6 +2273,8 @@ class TransactionIngester:
             }:
                 amount = get_amount_or_fail(transaction)
                 new_balance += amount
+                self._refuse_accrued_interest_on_disposal(transaction)
+                self._record_deeply_discounted_disposal(transaction)
                 self.add_disposal(transaction)
             elif transaction.action in {
                 ActionType.OPTION_GRANT,

@@ -152,6 +152,8 @@ def calculate_cgt(args: argparse.Namespace) -> None:
         share_prices,
         args.interest_fund_tickers,
         cgt_exempt_tickers=args.cgt_exempt_tickers,
+        deeply_discounted_tickers=args.deeply_discounted_tickers,
+        accrued_income_scheme=args.accrued_income_scheme,
         balance_check=args.balance_check,
         autoconvert_currency=args.autoconvert_currency,
         calc_unrealized_gains=args.calc_unrealized_gains,

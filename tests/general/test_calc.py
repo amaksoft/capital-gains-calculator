@@ -147,6 +147,8 @@ def create_calculator(
     cgt_exempt_tickers: list[str] | None = None,
     gifts_to_spouse: bool = False,
     interest_fund_tickers: list[str] | None = None,
+    deeply_discounted_tickers: list[str] | None = None,
+    accrued_income_scheme: bool = False,
 ) -> CapitalGainsCalculator:
     """Create a calculator with standard test configuration.
 
@@ -168,6 +170,8 @@ def create_calculator(
         SharePrices(),
         interest_fund_tickers=interest_fund_tickers or [],
         cgt_exempt_tickers=cgt_exempt_tickers,
+        deeply_discounted_tickers=deeply_discounted_tickers,
+        accrued_income_scheme=accrued_income_scheme,
         balance_check=balance_check,
         gifts_to_spouse=gifts_to_spouse,
     )

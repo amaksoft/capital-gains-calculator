@@ -207,6 +207,77 @@
   },
 )
 
+#if view.bond_income != none [
+  = Savings income from bonds
+
+  #if view.bond_income.deeply_discounted.len() > 0 [
+    === Deeply discounted securities
+
+    Disposals of these securities are exempt from Capital Gains Tax: each is a qualifying corporate bond (TCGA 1992 s117(2AA), s115), so it is shown among the exempt disposals above and in none of the capital gains totals. The profit is income (ITTOIA 2005 s427): the sterling amount received less the sterling amount paid, without incidental costs (s439), each converted at the exchange rate this report uses for that transaction. A loss gets no relief.
+
+    #table(
+      columns: (auto, auto, auto, auto, auto, auto, auto),
+      stroke: none,
+      align: (left, left, left, right, right, right, right),
+      table.header(..([Security], [Acquired], [Disposed of], [Units], [Received], [Paid], [Profit]).map(header-cell)),
+      table.hline(stroke: 0.6pt + hairline),
+      ..view.bond_income.deeply_discounted.map(item => (
+        [#item.symbol], [#item.acquired], [#item.date], [#item.quantity], [£#item.proceeds], [£#item.cost],
+        if item.loss != none [£#item.profit (loss of £#item.loss, no relief)] else [£#item.profit],
+      )).flatten(),
+    )
+  ]
+
+  #if view.bond_income.accrued_reliefs.len() > 0 [
+    === Accrued income scheme
+
+    The accrued interest paid on each purchase below is not part of the security's cost (TCGA 1992 s119), so it is not in the acquisition cost shown in the capital gains events. It is relief against the interest the security pays on its next interest date, in that date's tax year (ITA 2007 Part 12; HS343), converted at the exchange rate this report uses for the purchase.
+
+    #table(
+      columns: (auto, auto, auto, auto, auto),
+      stroke: none,
+      align: (left, left, left, right, right),
+      table.header(..([Security], [Purchased], [Next interest payment], [Accrued interest], [Relief]).map(header-cell)),
+      table.hline(stroke: 0.6pt + hairline),
+      ..view.bond_income.accrued_reliefs.map(item => (
+        [#item.symbol], [#item.purchase_date],
+        if item.interest_date != none [#item.interest_date] else [not in the history],
+        [#item.accrued],
+        if item.interest_date != none [£#item.relief] else [none given],
+      )).flatten(),
+    )
+  ]
+
+  #summary-table(
+    [Profit on foreign deeply discounted securities], [£#view.bond_income.foreign_profit],
+    [Profit on UK deeply discounted securities], [£#view.bond_income.uk_profit],
+    [Accrued income relief against foreign interest], [£#view.bond_income.foreign_relief],
+    [Accrued income relief against UK interest], [£#view.bond_income.uk_relief],
+  )
+]
+
+#if view.filing_summary != none [
+  = Filing summary — whole-pound entries
+
+  #table(
+    columns: (auto, auto, 1fr, auto, auto),
+    stroke: none,
+    align: (left, left, left, right, right),
+    table.header(..([Form], [Box], [Entry], [Whole pounds], [Exact figure (£)]).map(header-cell)),
+    table.hline(stroke: 0.6pt + hairline),
+    ..view.filing_summary.entries.map(entry => (
+      [#entry.form], [#entry.box], [#entry.label],
+      if entry.value == "" [] else if entry.is_money [£#entry.value] else [#entry.value],
+      if entry.exact != none [#entry.exact] else [],
+    )).flatten(),
+  )
+
+  #for item in view.filing_summary.notes [
+    #note[#item]
+
+  ]
+]
+
 #pagebreak()
 = Capital Gains Events
 

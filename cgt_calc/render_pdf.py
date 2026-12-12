@@ -17,7 +17,7 @@ from .exceptions import CgtError, saving
 from .logging import style_text
 from .report_view import build_report_view
 from .resources import RESOURCES_PACKAGE
-from .util import strip_zeros
+from .util import round_decimal, strip_zeros
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -302,6 +302,65 @@ def _income_summary_data(summary: IncomeSummaryView) -> dict[str, object]:
     }
 
 
+def _bond_income_data(view: ReportView) -> dict[str, object] | None:
+    """Give the bond income section, as the template prints it."""
+    bond = view.bond_income
+    if bond is None:
+        return None
+    return {
+        "deeply_discounted": [
+            {
+                "date": _short_date(item.date),
+                "acquired": _short_date(item.acquired),
+                "symbol": item.symbol,
+                "quantity": strip_zeros(item.quantity),
+                "proceeds": _money(item.proceeds),
+                "cost": _money(item.cost),
+                "profit": _money(item.profit),
+                "loss": _money(item.loss),
+                "origin": item.origin,
+            }
+            for item in bond.deeply_discounted
+        ],
+        "accrued_reliefs": [
+            {
+                "purchase_date": _short_date(item.purchase_date),
+                "interest_date": _short_date(item.interest_date),
+                "symbol": item.symbol,
+                "accrued": f"{item.currency} {round_decimal(item.accrued, 2):,}",
+                "relief": _money(item.relief),
+                "origin": item.origin,
+            }
+            for item in bond.accrued_reliefs
+        ],
+        "foreign_profit": _money(bond.foreign_profit),
+        "uk_profit": _money(bond.uk_profit),
+        "foreign_relief": _money(bond.foreign_relief),
+        "uk_relief": _money(bond.uk_relief),
+    }
+
+
+def _filing_summary_data(view: ReportView) -> dict[str, object] | None:
+    """Give the whole-pound entries for the return, as the template prints them."""
+    filing = view.filing_summary
+    if filing is None:
+        return None
+    return {
+        "entries": [
+            {
+                "form": entry.form,
+                "box": entry.box,
+                "label": entry.label,
+                "value": entry.value,
+                "exact": entry.exact,
+                "is_money": entry.is_money,
+            }
+            for entry in filing.entries
+        ],
+        "notes": list(filing.notes),
+    }
+
+
 def _report_data(view: ReportView) -> str:
     """Write the report as JSON for the template, each value as it prints.
 
@@ -316,6 +375,8 @@ def _report_data(view: ReportView) -> str:
                 "title_period": view.title_period,
                 "summary": _summary_data(view.summary),
                 "income_summary": _income_summary_data(view.income_summary),
+                "bond_income": _bond_income_data(view),
+                "filing_summary": _filing_summary_data(view),
                 "days": [
                     {
                         "date": day.date.strftime("%d %B %Y"),

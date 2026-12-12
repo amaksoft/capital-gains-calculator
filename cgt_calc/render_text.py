@@ -178,6 +178,26 @@ def _summary_rows(
         ("Foreign proceeds", _pounds(report.total_foreign_interest)),
         ("Tax paid", _pounds(report.total_interest_tax)),
     ]
+    for label, value in (
+        (
+            "Accrued income relief, UK",
+            -report.accrued_income_relief(uk=True),
+        ),
+        (
+            "Accrued income relief, foreign",
+            -report.accrued_income_relief(uk=False),
+        ),
+        (
+            "Deeply discounted securities profit, UK",
+            report.deeply_discounted_profit(uk=True),
+        ),
+        (
+            "Deeply discounted securities profit, foreign",
+            report.deeply_discounted_profit(uk=False),
+        ),
+    ):
+        if value:
+            interest.append((label, _pounds(value)))
     interest_notes: list[str] = (
         [_ESTIMATED_ERI_INCOME.format("Foreign proceeds")]
         if report.eri_income_is_estimated(is_interest=True)

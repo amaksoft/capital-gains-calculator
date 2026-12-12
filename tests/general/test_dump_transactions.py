@@ -173,6 +173,7 @@ def test_header_is_the_reviewed_schema() -> None:
         "to_quantity",
         "fee_symbol",
         "fee_quantity",
+        "accrued_interest",
         "source",
     )
 

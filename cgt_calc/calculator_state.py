@@ -13,10 +13,12 @@ if TYPE_CHECKING:
     import datetime as dt
 
     from .model import (
+        AccruedIncomeRelief,
         AcquisitionLog,
         CalculationEntry,
         CalculationLog,
         CurrencyCode,
+        DeeplyDiscountedDisposal,
         ExcessReportedIncome,
         ExcessReportedIncomeDistributionLog,
         ExcessReportedIncomeLog,
@@ -126,6 +128,26 @@ class PreparedHistory:
     interest_list: dict[tuple[str, CurrencyCode, dt.date], ForeignCurrencyAmount] = (
         field(default_factory=lambda: defaultdict(ForeignCurrencyAmount))
     )
+    # The dates each security paid interest on, for the accrued income
+    # scheme: a buyer's accrued interest is relief against the next one.
+    interest_dates: dict[str, set[dt.date]] = field(
+        default_factory=lambda: defaultdict(set)
+    )
+    # Accrued interest paid on purchases, as (date, symbol, currency, amount
+    # in that currency, amount in GBP at the purchase), under the accrued
+    # income scheme.
+    accrued_interest_paid: list[tuple[dt.date, str, CurrencyCode, Decimal, Decimal]] = (
+        field(default_factory=list)
+    )
+    # Holdings of deeply discounted securities not yet disposed of, as
+    # (date, quantity, GBP paid without incidental costs) per symbol.
+    deeply_discounted_lots: dict[str, list[tuple[dt.date, Decimal, Decimal]]] = field(
+        default_factory=lambda: defaultdict(list)
+    )
+    # Every disposal of a deeply discounted security, in any year.
+    deeply_discounted_disposals: list[DeeplyDiscountedDisposal] = field(
+        default_factory=list
+    )
     interest_tax_list: dict[
         tuple[str, CurrencyCode, dt.date], ForeignCurrencyAmount
     ] = field(default_factory=lambda: defaultdict(ForeignCurrencyAmount))
@@ -192,6 +214,11 @@ class RunState:
     total_foreign_interest: Decimal = Decimal(0)
     total_interest_tax: Decimal = Decimal(0)
     total_misc_income: Decimal = Decimal(0)
+    # Savings income from bonds in the period, for the report.
+    deeply_discounted_disposals: list[DeeplyDiscountedDisposal] = field(
+        default_factory=list
+    )
+    accrued_income_reliefs: list[AccruedIncomeRelief] = field(default_factory=list)
 
     bnb_list: HmrcTransactionLog = field(default_factory=dict)
 

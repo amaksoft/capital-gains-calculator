@@ -16,7 +16,7 @@ A template over the result is loops and substitutions. Every number here is a
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
@@ -213,6 +213,68 @@ class IncomeSummaryView:
 
 
 @dataclass(frozen=True)
+class DeeplyDiscountedView:
+    """One disposal of a deeply discounted security, as the report states it."""
+
+    date: dt.date
+    symbol: str
+    quantity: Decimal
+    acquired: dt.date
+    proceeds: Decimal
+    cost: Decimal
+    profit: Decimal
+    # The loss, which gets no relief; None when there was none.
+    loss: Decimal | None
+    origin: str
+
+
+@dataclass(frozen=True)
+class AccruedReliefView:
+    """Accrued interest paid on one purchase, and the relief it gives."""
+
+    purchase_date: dt.date
+    interest_date: dt.date | None
+    symbol: str
+    currency: str
+    accrued: Decimal
+    relief: Decimal
+    origin: str
+
+
+@dataclass(frozen=True)
+class BondIncomeView:
+    """Savings income from bonds the accrued income and discount rules change."""
+
+    deeply_discounted: tuple[DeeplyDiscountedView, ...]
+    accrued_reliefs: tuple[AccruedReliefView, ...]
+    foreign_profit: Decimal
+    uk_profit: Decimal
+    foreign_relief: Decimal
+    uk_relief: Decimal
+
+
+@dataclass(frozen=True)
+class FilingEntryView:
+    """One whole-pound figure for a box on the return, beside its exact figure."""
+
+    form: str
+    box: str
+    label: str
+    value: str
+    exact: str | None = None
+    # False for a count, which is not an amount of money.
+    is_money: bool = True
+
+
+@dataclass(frozen=True)
+class FilingSummaryView:
+    """Whole-pound entries for the return, each traced to the exact figures."""
+
+    entries: tuple[FilingEntryView, ...]
+    notes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class ReportView:
     """The whole report, ready to print."""
 
@@ -221,6 +283,8 @@ class ReportView:
     income_days: tuple[IncomeDayView, ...]
     summary: SummaryView
     income_summary: IncomeSummaryView
+    bond_income: BondIncomeView | None = None
+    filing_summary: FilingSummaryView | None = None
 
 
 # Event kind by log key prefix, in the order the report has always tested
@@ -584,6 +648,229 @@ def _build_income_event(
     )
 
 
+def _origin(*, is_uk: bool) -> str:
+    return "UK" if is_uk else "Foreign"
+
+
+def _build_bond_income(report: CapitalGainsReport) -> BondIncomeView | None:
+    """Build the bond income section, or None when there is nothing in it."""
+    if not report.deeply_discounted_disposals and not report.accrued_income_reliefs:
+        return None
+    return BondIncomeView(
+        deeply_discounted=tuple(
+            DeeplyDiscountedView(
+                date=disposal.date,
+                symbol=disposal.symbol,
+                quantity=disposal.quantity,
+                acquired=disposal.acquired,
+                proceeds=round_decimal(disposal.proceeds, 2),
+                cost=round_decimal(disposal.cost, 2),
+                profit=round_decimal(disposal.profit, 2),
+                loss=(
+                    round_decimal(disposal.cost - disposal.proceeds, 2)
+                    if disposal.cost > disposal.proceeds
+                    else None
+                ),
+                origin=_origin(is_uk=disposal.is_uk),
+            )
+            for disposal in report.deeply_discounted_disposals
+        ),
+        accrued_reliefs=tuple(
+            AccruedReliefView(
+                purchase_date=relief.purchase_date,
+                interest_date=relief.interest_date,
+                symbol=relief.symbol,
+                currency=relief.currency,
+                accrued=relief.accrued,
+                relief=relief.relief,
+                origin=_origin(is_uk=relief.is_uk),
+            )
+            for relief in report.accrued_income_reliefs
+        ),
+        foreign_profit=round_decimal(report.deeply_discounted_profit(uk=False), 2),
+        uk_profit=round_decimal(report.deeply_discounted_profit(uk=True), 2),
+        foreign_relief=round_decimal(report.accrued_income_relief(uk=False), 2),
+        uk_relief=round_decimal(report.accrued_income_relief(uk=True), 2),
+    )
+
+
+# SA108 box numbers of the listed shares and securities section and of the
+# losses carried forward, by tax year (the year it starts in), from the form
+# for that year. They are renumbered from year to year, so a year not listed
+# here gets no filing summary rather than another year's boxes.
+# 2025: SA108 2026, page CG 2 boxes 23 to 27 and page CG 3 box 47.
+_SA108_BOXES: Final = {
+    2025: {
+        "disposals": "23",
+        "proceeds": "24",
+        "costs": "25",
+        "gains": "26",
+        "losses": "27",
+        "carried_forward": "47",
+    },
+}
+
+
+def _whole(amount: Decimal) -> int:
+    """Round to the nearest pound, a half pound up."""
+    return int(amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _pounds(amount: Decimal | int) -> str:
+    return f"{amount:,}"
+
+
+def _build_filing_summary(
+    report: CapitalGainsReport, summary: SummaryView, bond: BondIncomeView | None
+) -> FilingSummaryView | None:
+    """Build the whole-pound entries for the return.
+
+    Proceeds, gains and losses are each the exact figure rounded to the
+    nearest pound. Allowable costs are then derived from them, so that the
+    entries reconcile as the return reads them (proceeds less costs equals
+    gains less losses) rather than each being rounded on its own.
+    """
+    boxes = _SA108_BOXES.get(report.tax_year)
+    if report.period_label() is not None or boxes is None:
+        return None
+    proceeds = _whole(summary.disposal_proceeds)
+    gains = _whole(summary.total_gain)
+    losses = _whole(summary.total_loss)
+    costs = proceeds - gains + losses
+    entries = [
+        FilingEntryView(
+            "SA108",
+            boxes["disposals"],
+            "Number of disposals",
+            str(summary.disposal_count),
+            is_money=False,
+        ),
+        FilingEntryView(
+            "SA108",
+            boxes["proceeds"],
+            "Disposal proceeds",
+            _pounds(proceeds),
+            _pounds(summary.disposal_proceeds),
+        ),
+        FilingEntryView(
+            "SA108",
+            boxes["costs"],
+            "Allowable costs (including purchase price)",
+            _pounds(costs),
+            _pounds(summary.allowable_costs),
+        ),
+        FilingEntryView(
+            "SA108",
+            boxes["gains"],
+            "Gains in the year, before losses",
+            _pounds(gains),
+            _pounds(summary.total_gain),
+        ),
+        FilingEntryView(
+            "SA108",
+            boxes["losses"],
+            "Losses in the year",
+            _pounds(losses),
+            _pounds(summary.total_loss),
+        ),
+    ]
+    notes = [
+        (
+            f"Each figure in boxes {boxes['proceeds']}, {boxes['gains']} and "
+            f"{boxes['losses']} is the exact figure beside it rounded to the "
+            f"nearest pound. Box {boxes['costs']} is box {boxes['proceeds']} less "
+            f"box {boxes['gains']} plus box {boxes['losses']}, so that the boxes "
+            "reconcile; its exact figure is shown beside it."
+        ),
+    ]
+    if losses > gains:
+        entries.append(
+            FilingEntryView(
+                "SA108",
+                boxes["carried_forward"],
+                "Losses of this year available to carry forward",
+                _pounds(losses - gains),
+                _pounds(summary.total_loss - summary.total_gain),
+            )
+        )
+        notes.append(
+            f"Box {boxes['carried_forward']} is the total to carry forward, so "
+            "add to this year's figure any unused losses of earlier years: those "
+            "are not in this report."
+        )
+    if summary.gift_loss > 0:
+        notes.append(
+            "Losses on gifts to connected persons are not in these boxes: they "
+            "can only be set against gains on disposals to the same person."
+        )
+    foreign_interest = report.total_foreign_interest
+    foreign_relief = bond.foreign_relief if bond else Decimal(0)
+    foreign_profit = bond.foreign_profit if bond else Decimal(0)
+    if foreign_interest or foreign_relief or foreign_profit:
+        column_b = foreign_interest - foreign_relief + foreign_profit
+        entries += [
+            FilingEntryView(
+                "SA106",
+                "",
+                "Interest from overseas savings in this report",
+                "",
+                _pounds(foreign_interest),
+            ),
+        ]
+        if foreign_relief:
+            entries.append(
+                FilingEntryView(
+                    "SA106",
+                    "",
+                    "less accrued income relief",
+                    "",
+                    _pounds(-foreign_relief),
+                )
+            )
+        if foreign_profit:
+            entries.append(
+                FilingEntryView(
+                    "SA106",
+                    "",
+                    "add profit on deeply discounted securities",
+                    "",
+                    _pounds(foreign_profit),
+                )
+            )
+        entries.append(
+            FilingEntryView(
+                "SA106",
+                "column B",
+                "Overseas savings income from this report",
+                _pounds(_whole(column_b)),
+                _pounds(column_b),
+            )
+        )
+        notes.append(
+            "SA106 column B is entered per country of source. The figure above is "
+            "the total of the overseas savings income in this report; foreign tax "
+            "on it goes in column C."
+        )
+    uk_relief = bond.uk_relief if bond else Decimal(0)
+    uk_profit = bond.uk_profit if bond else Decimal(0)
+    if uk_relief or uk_profit:
+        entries.append(
+            FilingEntryView(
+                "SA101",
+                "3",
+                "UK deeply discounted securities profit less accrued income relief",
+                _pounds(_whole(uk_profit - uk_relief)),
+                _pounds(uk_profit - uk_relief),
+            )
+        )
+    notes.append(
+        "Dividends are not summarised here: whether each is from a UK or a "
+        "foreign company, which decides where it is entered, is not established "
+        "by this report."
+    )
+    return FilingSummaryView(entries=tuple(entries), notes=tuple(notes))
+
+
 def build_report_view(report: CapitalGainsReport) -> ReportView:
     """Build the printable view of a finished report."""
     totals = _Totals()
@@ -611,22 +898,24 @@ def build_report_view(report: CapitalGainsReport) -> ReportView:
     eri_dividends = report.total_eri_amount(is_interest=False)
     eri_interest = report.total_eri_amount(is_interest=True)
     taxable_dividends = report.taxable_dividends()
+    summary = SummaryView(
+        acquisition_count=totals.acquisitions,
+        disposal_count=totals.disposals,
+        disposal_proceeds=report.disposal_proceeds,
+        allowable_costs=report.allowable_costs,
+        total_gain=round_decimal(totals.total_gain, 2),
+        total_loss=round_decimal(totals.total_loss, 2),
+        gift_loss=totals.gift_loss,
+        net_gain=round_decimal(totals.total_gain - totals.total_loss, 2),
+        exempt_disposal_count=report.exempt_disposal_count,
+        exempt_disposal_proceeds=report.exempt_disposal_proceeds,
+    )
+    bond_income = _build_bond_income(report)
     return ReportView(
         title_period=report.title_period,
         days=days,
         income_days=income_days,
-        summary=SummaryView(
-            acquisition_count=totals.acquisitions,
-            disposal_count=totals.disposals,
-            disposal_proceeds=report.disposal_proceeds,
-            allowable_costs=report.allowable_costs,
-            total_gain=round_decimal(totals.total_gain, 2),
-            total_loss=round_decimal(totals.total_loss, 2),
-            gift_loss=totals.gift_loss,
-            net_gain=round_decimal(totals.total_gain - totals.total_loss, 2),
-            exempt_disposal_count=report.exempt_disposal_count,
-            exempt_disposal_proceeds=report.exempt_disposal_proceeds,
-        ),
+        summary=summary,
         income_summary=IncomeSummaryView(
             dividend_count=totals.dividends,
             interest_count=totals.interests,
@@ -658,4 +947,6 @@ def build_report_view(report: CapitalGainsReport) -> ReportView:
             misc_income=report.total_misc_income,
             explains_trading_allowance=report.explains_trading_allowance(),
         ),
+        bond_income=bond_income,
+        filing_summary=_build_filing_summary(report, summary, bond_income),
     )

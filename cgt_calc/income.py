@@ -170,9 +170,11 @@ class IncomeProcessor:
                 if not self.date_in_tax_year(date):
                     continue
                 LOGGER.warning(
-                    "Accrued interest of %s %s paid on %s for %s has no later "
-                    "interest payment in the history, so no accrued income "
-                    "relief is given for it in this report.",
+                    "Accrued interest of %s %s paid on %s for %s: no interest "
+                    "payment of it on or after that day is in the transactions "
+                    "supplied, so this report gives no accrued income relief for "
+                    "it. If its next interest date is after the end of the tax "
+                    "year, the relief belongs to that later year.",
                     currency,
                     accrued,
                     date,

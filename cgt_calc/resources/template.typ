@@ -231,7 +231,7 @@
   #if view.bond_income.accrued_reliefs.len() > 0 [
     === Accrued income scheme
 
-    The accrued interest paid on each purchase below is not part of the security's cost (TCGA 1992 s119), so it is not in the acquisition cost shown in the capital gains events. It is relief against the interest the security pays on its next interest date, in that date's tax year (ITA 2007 Part 12; HS343), converted at the exchange rate this report uses for the purchase.
+    The accrued interest paid on each purchase below is not part of the security's cost (TCGA 1992 s119), so it is not in the acquisition cost shown in the capital gains events. It is relief against the interest the security pays on its next interest date, in that date's tax year (ITA 2007 Part 12; HS343), converted at the exchange rate this report uses for the purchase. A purchase with no later interest payment in the transactions supplied gets no relief here: if its next interest date is after the end of the tax year, the relief belongs to that later year.
 
     #table(
       columns: (auto, auto, auto, auto, auto),
@@ -241,7 +241,7 @@
       table.hline(stroke: 0.6pt + hairline),
       ..view.bond_income.accrued_reliefs.map(item => (
         [#item.symbol], [#item.purchase_date],
-        if item.interest_date != none [#item.interest_date] else [not in the history],
+        if item.interest_date != none [#item.interest_date] else [none in the transactions supplied],
         [#item.accrued],
         if item.interest_date != none [£#item.relief] else [none given],
       )).flatten(),
